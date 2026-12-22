@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>GENERATOR DENEG</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#0a0a1a;--card:#1a1a3a;--accent:#7c3aed;--accent2:#a78bfa;
+  --txt:#f0f0ff;--txt2:#a0a0c0;--ok:#10b981;--bad:#ef4444;
+  --grad:linear-gradient(135deg,#7c3aed,#4f46e5);}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,Roboto,sans-serif;background:linear-gradient(135deg,#0a0a1a,#1a1a3a);
+  color:var(--txt);min-height:100vh;padding:16px 16px 90px;max-width:500px;margin:0 auto}
+h1{font-size:22px;margin-bottom:4px}
+h2{font-size:18px;color:var(--accent2);margin-bottom:12px}
+.sub{color:var(--txt2);font-size:13px;margin-bottom:16px}
+.card{background:linear-gradient(135deg,#1a1a3a,#2a1a4a);border-radius:18px;padding:16px;
+  margin-bottom:12px;border:1px solid rgba(124,58,237,.2);box-shadow:0 4px 20px rgba(124,58,237,.1)}
+.bal{font-size:32px;font-weight:800;background:var(--grad);-webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;background-clip:text;text-align:center}
+.btn{background:var(--grad);border:none;border-radius:12px;padding:13px;color:#fff;
+  font-weight:600;font-size:15px;width:100%;cursor:pointer;margin-top:6px}
+.btn:active{transform:scale(.97)}
+.btn2{background:var(--card);border:1px solid var(--accent)}
+input{background:var(--card);border:1px solid rgba(124,58,237,.3);border-radius:10px;
+  padding:12px;color:var(--txt);width:100%;font-size:15px;margin-bottom:10px}
+input:focus{outline:none;border-color:var(--accent)}
+.row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(124,58,237,.1)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+nav{position:fixed;bottom:0;left:0;right:0;background:rgba(18,18,42,.95);
+  backdrop-filter:blur(20px);display:flex;justify-content:space-around;padding:10px 4px;
+  border-top:1px solid rgba(124,58,237,.3);max-width:500px;margin:0 auto}
+nav a{color:var(--txt2);text-decoration:none;font-size:10px;display:flex;flex-direction:column;
+  align-items:center;gap:2px;padding:6px 8px;border-radius:10px}
+nav a.on{color:var(--accent2);background:rgba(124,58,237,.15)}
+nav a span:first-child{font-size:18px}
+.msg{font-size:13px;margin-top:8px}
+.top-btns{position:fixed;top:16px;right:16px;display:flex;gap:8px;z-index:100}
+.top-btn{width:44px;height:44px;border-radius:12px;border:none;color:#fff;font-size:22px;
+  font-weight:700;cursor:pointer;background:var(--grad);box-shadow:0 4px 15px rgba(124,58,237,.4)}
+.top-btn:active{transform:scale(.95)}
+</style>
+</head>
+<body>
+
+<div class="top-btns">
+  <button class="top-btn" onclick="go('deposit')" title="Пополнить">+</button>
+  <button class="top-btn" onclick="go('withdraw')" title="Вывести">−</button>
+</div>
+
+<div id="app"></div>
+
+<nav>
+  <a href="#" onclick="go('home')" data-p="home" class="on"><span>🏠</span><span>Главная</span></a>
+  <a href="#" onclick="go('cases')" data-p="cases"><span>🎁</span><span>Кейсы</span></a>
+  <a href="#" onclick="go('crash')" data-p="crash"><span>📈</span><span>Краш</span></a>
+  <a href="#" onclick="go('upgrade')" data-p="upgrade"><span>⬆️</span><span>Апгрейд</span></a>
+  <a href="#" onclick="go('profile')" data-p="profile"><span>👤</span><span>Профиль</span></a>
+</nav>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if(tg){ tg.ready(); tg.expand(); }
+
+async function api(path, opt={}){
+  const r = await fetch(path, {
+    ...opt,
+    headers: {
+      "Authorization": "tma " + (tg?.initData || ""),
+      "Content-Type": "application/json",
+      ...(opt.headers||{})
+    }
+  });
+  if(!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+let state = { balance: 0, userId: null, page: 'home' };
+
+function go(p){
+  state.page = p;
+  document.querySelectorAll('nav a').forEach(a=>{
+    a.classList.toggle('on', a.dataset.p === p);
+  });
+  render();
+}
+
+function render(){
+  const el = document.getElementById('app');
+  if(state.page === 'home') el.innerHTML = pageHome();
+  else if(state.page === 'deposit') el.innerHTML = pageDeposit();
+  else if(state.page === 'withdraw') el.innerHTML = pageWithdraw();
+  else if(state.page === 'profile') el.innerHTML = pageProfile();
+  else if(state.page === 'cases') el.innerHTML = pageCases();
+  else if(state.page === 'crash') el.innerHTML = pageCrash();
+  else if(state.page === 'upgrade') el.innerHTML = pageUpgrade();
+  else if(state.page === 'admin') el.innerHTML = pageAdmin();
+  else el.innerHTML = '';
+  if(state.page === 'admin') loadAdmin();
+}
+
+function pageHome(){
+  return `
+    <h1 style="margin-top:50px">GENERATOR DENEG</h1>
+    <div class="sub">Внутренняя валюта: VIRTY</div>
+    <div class="card"><div class="bal">${state.balance.toLocaleString()} VIRTY</div></div>
+    <div class="card">
+      <h2>🎮 Roblox</h2>
+      <div class="sub">License Plate Generator<br>Получатель: @ZXC_nizik<br>Курс: 1 000 000 = 1 000 000</div>
+    </div>
+  `;
+}
+
+function pageDeposit(){
+  return `
+    <h2>💰 Пополнение</h2>
+    <div class="card">
+      <h2>⭐ Telegram Stars</h2>
+      <div class="row"><span>10 ⭐</span><b>60 000 000 VIRTY</b></div>
+      <div class="row"><span>25 ⭐</span><b>130 000 000 VIRTY</b></div>
+      <div class="row"><span>50 ⭐</span><b>250 000 000 VIRTY</b></div>
+      <div class="row"><span>100 ⭐</span><b>500 000 000 VIRTY</b></div>
+    </div>
+    <div class="card">
+      <h2>🎮 Roblox</h2>
+      <div class="sub">Получатель: <b>@ZXC_nizik</b><br>Минимум: 30 000 000</div>
+      <input id="depAmt" type="number" placeholder="Сумма игровой валюты">
+      <button class="btn" onclick="submitDeposit()">Отправить заявку</button>
+      <div class="msg" id="depMsg"></div>
+    </div>
+  `;
+}
+
+async function submitDeposit(){
+  const v = parseInt(document.getElementById('depAmt').value);
+  if(!v || v < 30000000){ document.getElementById('depMsg').textContent = "Минимум 30 000 000"; return; }
+  try{
+    await api('/api/deposit/roblox', {method:'POST', body:JSON.stringify({roblox_amount:v})});
+    document.getElementById('depMsg').textContent = "✅ Заявка отправлена";
+  }catch(e){ document.getElementById('depMsg').textContent = "❌ "+e.message; }
+}
+
+function pageWithdraw(){
+  return `
+    <h2>📤 Вывод VIRTY</h2>
+    <div class="card">
+      <div class="sub">Минимум: 30 000 000 VIRTY<br>Получатель: @ZXC_nizik</div>
+      <input id="wAmt" type="number" placeholder="Сумма VIRTY">
+      <input id="wUser" type="text" placeholder="Roblox username">
+      <button class="btn" onclick="submitWithdraw()">Отправить</button>
+      <div class="msg" id="wMsg"></div>
+    </div>
+  `;
+}
+
+async function submitWithdraw(){
+  const a = parseInt(document.getElementById('wAmt').value);
+  const u = document.getElementById('wUser').value;
+  if(!a || a < 30000000){ document.getElementById('wMsg').textContent = "Минимум 30 000 000"; return; }
+  if(!u.trim()){ document.getElementById('wMsg').textContent = "Укажи username"; return; }
+  try{
+    await api('/api/withdraw', {method:'POST', body:JSON.stringify({amount_virty:a, roblox_username:u})});
+    document.getElementById('wMsg').textContent = "✅ Заявка отправлена";
+  }catch(e){ document.getElementById('wMsg').textContent = "❌ "+e.message; }
+}
+
+function pageProfile(){
+  return `
+    <h2>👤 Профиль</h2>
+    <div class="card">
+      <div class="row"><span>ID</span><b>${state.userId || '—'}</b></div>
+      <div class="row"><span>Баланс</span><b>${state.balance.toLocaleString()} VIRTY</b></div>
+    </div>
+    <button class="btn btn2" onclick="go('admin')">🛡 Админ</button>
+  `;
+}
+
+// ============ КЕЙСЫ ============
+function pageCases(){
+  return `
+    <h2>🎁 Кейсы</h2>
+    <div class="sub">Выбери кейс. Приз выпадает случайно.</div>
+
+    <div class="card">
+      <h2>🥉 Кейс Бомж</h2>
+      <div class="sub">Цена: <b>5 000 000</b> VIRTY<br>Выигрыш: от 1 000 000 до 15 000 000</div>
+      <button class="btn" onclick="playCase('bomzh')">Открыть</button>
+    </div>
+
+    <div class="card">
+      <h2>🥈 Кейс Средничек</h2>
+      <div class="sub">Цена: <b>40 000 000</b> VIRTY<br>Выигрыш: от 30 000 000 до 80 000 000</div>
+      <button class="btn" onclick="playCase('sredn')">Открыть</button>
+    </div>
+
+    <div class="card">
+      <h2>🥇 Кейс Богатый</h2>
+      <div class="sub">Цена: <b>70 000 000</b> VIRTY<br>Выигрыш: от 50 000 000 до 150 000 000</div>
+      <button class="btn" onclick="playCase('bogat')">Открыть</button>
+    </div>
+
+    <div id="caseResult" class="msg"></div>
+  `;
+}
+
+async function playCase(id){
+  try{
+    const r = await api('/api/game/case', {method:'POST', body:JSON.stringify({case_id:id})});
+    document.getElementById('caseResult').innerHTML = r.won > 0
+      ? `🎉 Выигрыш: <b>${r.won.toLocaleString()} VIRTY</b>`
+      : `😔 Пусто.`;
+    await refresh();
+  }catch(e){ document.getElementById('caseResult').textContent = "❌ "+e.message; }
+}
+
+// ============ КРАШ ============
+function pageCrash(){
+  return `
+    <h2>📈 Краш</h2>
+    <div class="sub">Ставка + множитель. Если ракета улетит выше — выигрыш.</div>
+    <div class="card">
+      <input id="crashBet" type="number" placeholder="Ставка VIRTY">
+      <input id="crashTarget" type="number" step="0.1" placeholder="Множитель (например 2.0)">
+      <button class="btn" onclick="playCrash()">Запустить</button>
+      <div id="crashResult" class="msg"></div>
+    </div>
+  `;
+}
+
+async function playCrash(){
+  const bet = parseInt(document.getElementById('crashBet').value);
+  const target = parseFloat(document.getElementById('crashTarget').value);
+  if(!bet || bet <= 0){ document.getElementById('crashResult').textContent = "Введи ставку"; return; }
+  if(!target || target < 1.1){ document.getElementById('crashResult').textContent = "Множитель минимум 1.1"; return; }
+  try{
+    const r = await api('/api/game/crash', {method:'POST', body:JSON.stringify({bet, target})});
+    if(r.won > 0){
+      document.getElementById('crashResult').innerHTML = `🎉 Ракета улетела на x${r.crash_point}<br>Выигрыш: <b>${r.won.toLocaleString()} VIRTY</b>`;
+    } else {
+      document.getElementById('crashResult').innerHTML = `💥 Ракета упала на x${r.crash_point}<br>Ставка потеряна.`;
+    }
+    await refresh();
+  }catch(e){ document.getElementById('crashResult').textContent = "❌ "+e.message; }
+}
+
+// ============ АПГРЕЙД ============
+function pageUpgrade(){
+  return `
+    <h2>⬆️ Апгрейд</h2>
+    <div class="sub">Минимальная ставка: 1 000 000 VIRTY</div>
+    <div class="card">
+      <input id="upgBet" type="number" placeholder="Ставка VIRTY (минимум 1 000 000)">
+      <div class="grid3" style="margin-bottom:10px">
+        <button class="btn btn2" onclick="setBet(10000000)">10M</button>
+        <button class="btn btn2" onclick="setBet(25000000)">25M</button>
+        <button class="btn btn2" onclick="setBet(50000000)">50M</button>
+        <button class="btn btn2" onclick="setBet(75000000)">75M</button>
+        <button class="btn btn2" onclick="setBet(100000000)">100M</button>
+      </div>
+      <div class="sub">Выбери шанс выигрыша:</div>
+      <div class="grid2">
+        <button class="btn" onclick="playUpgrade(70)">70% (x1.4)</button>
+        <button class="btn" onclick="playUpgrade(50)">50% (x2)</button>
+        <button class="btn" onclick="playUpgrade(25)">25% (x4)</button>
+        <button class="btn" onclick="playUpgrade(10)">10% (x10)</button>
+      </div>
+      <div id="upgResult" class="msg"></div>
+    </div>
+  `;
+}
+
+function setBet(v){
+  document.getElementById('upgBet').value = v;
+}
+
+async function playUpgrade(chance){
+  const bet = parseInt(document.getElementById('upgBet').value);
+  if(!bet || bet < 1000000){ document.getElementById('upgResult').textContent = "Минимум 1 000 000"; return; }
+  try{
+    const r = await api('/api/game/upgrade', {method:'POST', body:JSON.stringify({bet, chance})});
+    if(r.success){
+      document.getElementById('upgResult').innerHTML = `🎉 Успех! Выигрыш: <b>${r.won.toLocaleString()} VIRTY</b>`;
+    } else {
+      document.getElementById('upgResult').textContent = "😔 Провал. Ставка потеряна.";
+    }
+    await refresh();
+  }catch(e){ document.getElementById('upgResult').textContent = "❌ "+e.message; }
+}
+
+// ============ АДМИН ============
+function pageAdmin(){
+  return `<h2>🛡 Админ-панель</h2><div id="adminContent">Загрузка...</div>`;
+}
+
+async function loadAdmin(){
+  const el = document.getElementById('adminContent');
+  try{
+    const [u,d,w] = await Promise.all([
+      api('/api/admin/users'), api('/api/admin/deposits'), api('/api/admin/withdrawals')
+    ]);
+    let h = `<div class="card"><h2>👥 Пользователи (${u.length})</h2>`;
+    u.forEach(x=>{ h += `<div class="row"><span>${x.username||x.telegram_id}</span><b>${x.balance.toLocaleString()}</b></div>`; });
+    h += `</div><div class="card"><h2>📥 Пополнения</h2>`;
+    d.filter(x=>x.status==='pending').forEach(x=>{
+      h += `<div class="card"><div>ID: ${x.id} | User: ${x.telegram_id}</div>
+        <div>Roblox: ${(x.roblox_amount||0).toLocaleString()}</div>
+        <div class="grid2"><button class="btn" onclick="approveDep(${x.id})">✅</button>
+        <button class="btn btn2" onclick="rejectDep(${x.id})">❌</button></div></div>`;
+    });
+    h += `</div><div class="card"><h2>📤 Выводы</h2>`;
+    w.filter(x=>x.status==='pending').forEach(x=>{
+      h += `<div class="card"><div>ID: ${x.id} | User: ${x.telegram_id}</div>
+        <div>${x.amount_virty.toLocaleString()} VIRTY</div>
+        <div>Roblox: ${x.roblox_username}</div>
+        <div class="grid2"><button class="btn" onclick="approveWd(${x.id})">✅</button>
+        <button class="btn btn2" onclick="rejectWd(${x.id})">❌</button></div></div>`;
+    });
+    h += `</div>`;
+    el.innerHTML = h;
+  }catch(e){ el.innerHTML = `<div class="card">⛔ ${e.message}</div>`; }
+}
+
+async function approveDep(id){ await api(`/api/admin/deposits/${id}/approve`,{method:'POST'}); loadAdmin(); refresh(); }
+async function rejectDep(id){ await api(`/api/admin/deposits/${id}/reject`,{method:'POST'}); loadAdmin(); }
+async function approveWd(id){ await api(`/api/admin/withdrawals/${id}/approve`,{method:'POST'}); loadAdmin(); refresh(); }
+async function rejectWd(id){ await api(`/api/admin/withdrawals/${id}/reject`,{method:'POST'}); loadAdmin(); }
+
+async function refresh(){
+  try{
+    const m = await api('/api/me');
+    state.balance = m.balance;
+    state.userId = m.telegram_id;
+    render();
+  }catch(e){ console.error(e); }
+}
+
+refresh();
+</script>
+</body>
+</html>
