@@ -197,3 +197,157 @@ async def stars_invoice(req: StarsReq, user = Depends(current_user)):
         return {"invoice_url": link}
     except Exception as e:
         raise HTTPException(500, f"Invoice error: {str(e)}")
+        
+CASES = {
+    "bomzh": {
+        "name": "Кейс Бомж",
+        "price": 5_000_000,
+        "outcomes": [(1_000_000, 25), (3_000_000, 25), (5_000_000, 20), (10_000_000, 20), (15_000_000, 10)],
+    },
+    "sredn": {
+        "name": "Кейс Средничек",
+        "price": 40_000_000,
+        "outcomes": [(30_000_000, 30), (40_000_000, 30), (50_000_000, 20), (65_000_000, 15), (80_000_000, 5)],
+    },
+    "bogat": {
+        "name": "Кейс Богатый",
+        "price": 70_000_000,
+        "outcomes": [(50_000_000, 30), (70_000_000, 30), (90_000_000, 20), (120_000_000, 15), (150_000_000, 5)],
+    },
+}
+
+def pick_outcome(outcomes):
+    r = random.randint(1, 100)
+    s = 0
+    for val, chance in outcomes:
+        s += chance
+        if r <= s:
+            return val
+    return outcomes[-1][0]
+
+class CaseReq(BaseModel):
+    case_id: str
+
+@app.post("/api/game/case")
+async def play_case(req: CaseReq, user = Depends(current_user)):
+    if req.case_id not in CASES:
+        raise HTTPException(400, "Такого кейса нет")
+    case = CASES[req.case_id]
+    bal = await get_balance(user["id"])
+    if bal < case["price"]:
+        raise HTTPException(400, "Недостаточно VIRTY")
+    await add_balance(user["id"], -case["price"], "case_bet", f"Кейс {case['name']}")
+    won = pick_outcome(case["outcomes"])
+    if won > 0:
+        await add_balance(user["id"], won, "case_win", f"Выигрыш в кейсе {case['name']}")
+    return {"ok": True, "won": won, "case_name": case["name"]}
+
+def random_crash_point():
+    r = random.random()
+    if r < 0.50:
+        return round(random.uniform(1.01, 1.5), 2)
+    elif r < 0.75:
+        return round(random.uniform(1.5, 2.5), 2)
+    elif r < 0.90:
+        return round(random.uniform(2.5, 4.0), 2)
+    elif r < 0.98:
+        return round(random.uniform(4.0, 7.0), 2)
+    else:
+        return round(random.uniform(7.0, 15.0), 2)
+
+class CrashStartReq(BaseModel):
+    bet: int
+
+@app.post("/api/game/crash/start")
+async def crash_start(req: CrashStartReq, user = Depends(current_user)):
+    if req.bet <= 0:
+        raise HTTPException(400, "Ставка должна быть больше 0")
+    bal = await get_balance(user["id"])
+    if bal < req.bet:
+        raise HTTPException(400, "Недостаточно VIRTY")
+    crash_point = random_crash_point()
+    await add_balance(user["id"], -req.bet, "crash_bet", "Краш ставка")
+    async with db_conn() as db:
+        cur = await db.execute(
+            "INSERT INTO crash_games (telegram_id, bet, crash_point, status) VALUES (?,?,?,'active')",
+            (user["id"], req.bet, crash_point))
+        gid = cur.lastrowid
+        await db.commit()
+    return {"ok": True, "game_id": gid}
+
+class CrashStopReq(BaseModel):
+    game_id: int
+    multiplier: float
+
+@app.post("/api/game/crash/stop")
+async def crash_stop(req: CrashStopReq, user = Depends(current_user)):
+    async with db_conn() as db:
+        async with db.execute(
+            "SELECT bet, crash_point, status FROM crash_games WHERE id=? AND telegram_id=?",
+            (req.game_id, user["id"])) as c:
+            r = await c.fetchone()
+        if not r:
+            raise HTTPException(404, "Игра не найдена")
+        bet, crash_point, status = r
+        if status != 'active':
+            raise HTTPException(400, "Игра уже завершена")
+        if req.multiplier < 1.0:
+            raise HTTPException(400, "Множитель минимум 1.0")
+        if req.multiplier <= crash_point:
+            win = int(bet * req.multiplier)
+            await db.execute("UPDATE crash_games SET status='cashed' WHERE id=?", (req.game_id,))
+            await db.commit()
+            await add_balance(user["id"], win, "crash_win", f"Краш x{req.multiplier}")
+            return {"ok": True, "won": win, "crash_point": crash_point, "cashed": True}
+        else:
+            await db.execute("UPDATE crash_games SET status='crashed' WHERE id=?", (req.game_id,))
+            await db.commit()
+            return {"ok": True, "won": 0, "crash_point": crash_point, "cashed": False}
+
+UPGRADE_CHANCES = {70: 1.4, 50: 2.0, 25: 4.0, 10: 10.0}
+
+class UpgradeReq(BaseModel):
+    bet: int
+    chance: int
+
+@app.post("/api/game/upgrade")
+async def play_upgrade(req: UpgradeReq, user = Depends(current_user)):
+    if req.bet < 1_000_000:
+        raise HTTPException(400, "Минимальная ставка 1 000 000")
+    if req.chance not in UPGRADE_CHANCES:
+        raise HTTPException(400, "Шанс должен быть 70, 50, 25 или 10")
+    bal = await get_balance(user["id"])
+    if bal < req.bet:
+        raise HTTPException(400, "Недостаточно VIRTY")
+    await add_balance(user["id"], -req.bet, "upgrade_bet", "Апгрейд ставка")
+    roll = random.randint(1, 100)
+    if roll <= req.chance:
+        win = int(req.bet * UPGRADE_CHANCES[req.chance])
+        await add_balance(user["id"], win, "upgrade_win", f"Апгрейд {req.chance}%")
+        return {"ok": True, "won": win, "success": True, "roll": roll, "multiplier": UPGRADE_CHANCES[req.chance]}
+    return {"ok": True, "won": 0, "success": False, "roll": roll, "multiplier": UPGRADE_CHANCES[req.chance]}
+
+class PromoReq(BaseModel):
+    code: str
+
+@app.post("/api/promo/activate")
+async def activate_promo(req: PromoReq, user = Depends(current_user)):
+    code = req.code.strip().upper()
+    if not code:
+        raise HTTPException(400, "Введи код")
+    async with db_conn() as db:
+        async with db.execute("SELECT amount, max_uses, uses FROM promocodes WHERE code=?", (code,)) as c:
+            p = await c.fetchone()
+        if not p:
+            raise HTTPException(400, "Такого промокода нет")
+        amount, max_uses, uses = p
+        if uses >= max_uses:
+            raise HTTPException(400, "Промокод закончился")
+        async with db.execute("SELECT 1 FROM promo_used WHERE telegram_id=? AND code=?", (user["id"], code)) as c:
+            if await c.fetchone():
+                raise HTTPException(400, "Ты уже активировал этот код")
+        await db.execute("INSERT INTO promo_used (telegram_id, code) VALUES (?,?)", (user["id"], code))
+        await db.execute("UPDATE promocodes SET uses = uses + 1 WHERE code=?", (code,))
+        await db.commit()
+    await add_balance(user["id"], amount, "promo", f"Промокод {code}")
+    return {"ok": True, "amount": amount}
