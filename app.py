@@ -351,3 +351,144 @@ async def activate_promo(req: PromoReq, user = Depends(current_user)):
         await db.commit()
     await add_balance(user["id"], amount, "promo", f"Промокод {code}")
     return {"ok": True, "amount": amount}
+    
+@app.get("/api/admin/users")
+async def admin_users(_ = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT telegram_id, username, balance FROM users") as c:
+            rows = await c.fetchall()
+    return [{"telegram_id": r[0], "username": r[1], "balance": r[2]} for r in rows]
+
+@app.get("/api/admin/deposits")
+async def admin_deposits(_ = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT id, telegram_id, roblox_amount, method, status, created_at FROM deposits ORDER BY id DESC") as c:
+            rows = await c.fetchall()
+    return [dict(zip(["id","telegram_id","roblox_amount","method","status","created_at"], r)) for r in rows]
+
+@app.post("/api/admin/deposits/{did}/approve")
+async def approve_dep(did: int, admin = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT telegram_id, roblox_amount FROM deposits WHERE id=? AND status='pending'", (did,)) as c:
+            r = await c.fetchone()
+            if not r: raise HTTPException(404, "Не найдено")
+            tid, amt = r
+            await db.execute("UPDATE deposits SET status='approved' WHERE id=?", (did,))
+            await db.commit()
+        async with db.execute("SELECT referrer_id FROM users WHERE telegram_id=?", (tid,)) as c:
+            ref = await c.fetchone()
+        if ref and ref[0]:
+            bonus = int(amt * 0.10)
+            await add_balance(ref[0], bonus, "ref_bonus", f"Бонус за реферала {tid}")
+            async with db_conn() as db2:
+                await db2.execute("UPDATE users SET ref_earned = ref_earned + ? WHERE telegram_id=?", (bonus, ref[0]))
+                await db2.commit()
+    await add_balance(tid, amt, "deposit", f"Roblox #{did}")
+    return {"ok": True}
+
+@app.post("/api/admin/deposits/{did}/reject")
+async def reject_dep(did: int, _ = Depends(require_admin)):
+    async with db_conn() as db:
+        await db.execute("UPDATE deposits SET status='rejected' WHERE id=? AND status='pending'", (did,))
+        await db.commit()
+    return {"ok": True}
+
+@app.get("/api/admin/withdrawals")
+async def admin_wd(_ = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT id, telegram_id, amount_virty, roblox_username, status, created_at FROM withdrawals ORDER BY id DESC") as c:
+            rows = await c.fetchall()
+    return [dict(zip(["id","telegram_id","amount_virty","roblox_username","status","created_at"], r)) for r in rows]
+
+@app.post("/api/admin/withdrawals/{wid}/approve")
+async def approve_wd(wid: int, admin = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT telegram_id, amount_virty FROM withdrawals WHERE id=? AND status='pending'", (wid,)) as c:
+            r = await c.fetchone()
+            if not r: raise HTTPException(404, "Не найдено")
+            tid, amt = r
+            await db.execute("UPDATE withdrawals SET status='approved' WHERE id=?", (wid,))
+            await db.commit()
+    await add_balance(tid, -amt, "withdraw", f"Вывод #{wid}")
+    return {"ok": True}
+
+@app.post("/api/admin/withdrawals/{wid}/reject")
+async def reject_wd(wid: int, _ = Depends(require_admin)):
+    async with db_conn() as db:
+        await db.execute("UPDATE withdrawals SET status='rejected' WHERE id=? AND status='pending'", (wid,))
+        await db.commit()
+    return {"ok": True}
+
+@app.post("/api/admin/promo/create")
+async def create_promo(req: dict, _ = Depends(require_admin)):
+    code = str(req.get("code", "")).strip().upper()
+    amount = int(req.get("amount", 0))
+    max_uses = int(req.get("max_uses", 1))
+    if not code or amount <= 0:
+        raise HTTPException(400, "Нужен код и сумма")
+    async with db_conn() as db:
+        await db.execute("INSERT OR REPLACE INTO promocodes (code, amount, max_uses, uses) VALUES (?,?,?,0)",
+                         (code, amount, max_uses))
+        await db.commit()
+    return {"ok": True}
+
+@app.get("/api/admin/promo/list")
+async def list_promo(_ = Depends(require_admin)):
+    async with db_conn() as db:
+        async with db.execute("SELECT code, amount, max_uses, uses, created_at FROM promocodes ORDER BY created_at DESC") as c:
+            rows = await c.fetchall()
+    return [{"code": r[0], "amount": r[1], "max_uses": r[2], "uses": r[3], "created_at": r[4]} for r in rows]
+
+bot = Bot(token=BOT_TOKEN) if BOT_TOKEN else None
+dp = Dispatcher()
+
+if bot:
+    @dp.message(Command("start"))
+    async def start(msg: types.Message, command: CommandObject):
+        ref_id = None
+        if command.args and command.args.startswith("ref_"):
+            try:
+                ref_id = int(command.args[4:])
+            except Exception:
+                ref_id = None
+        if ref_id and ref_id != msg.from_user.id:
+            async with db_conn() as db:
+                await db.execute("INSERT OR IGNORE INTO users (telegram_id, username, first_name, referrer_id) VALUES (?,?,?,?)",
+                                 (msg.from_user.id, msg.from_user.username, msg.from_user.first_name, ref_id))
+                await db.commit()
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🎰 Открыть GENERATOR DENEG",
+                                 web_app=WebAppInfo(url=WEBAPP_URL))
+        ]])
+        await msg.answer("Добро пожаловать в <b>GENERATOR DENEG</b>!\nВалюта: <b>VIRTY</b>",
+                         reply_markup=kb, parse_mode="HTML")
+
+    @dp.pre_checkout_query()
+    async def pre_checkout(q: types.PreCheckoutQuery):
+        await bot.answer_pre_checkout_query(q.id, ok=True)
+
+    @dp.message(lambda m: m.successful_payment is not None)
+    async def on_payment(msg: types.Message):
+        payload = msg.successful_payment.invoice_payload
+        parts = payload.split("_")
+        try:
+            st = int(parts[1])
+            uid = int(parts[2])
+        except Exception:
+            return
+        virt = STAR_PACKAGES.get(st, 0)
+        if virt > 0:
+            await add_balance(uid, virt, "stars", f"Покупка {st} ⭐")
+            await msg.answer(f"✅ Оплачено {st} ⭐\nНачислено <b>{virt:,} VIRTY</b>", parse_mode="HTML")
+
+async def main():
+    import uvicorn
+    config = uvicorn.Config(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    server = uvicorn.Server(config)
+    if bot:
+        await asyncio.gather(server.serve(), dp.start_polling(bot))
+    else:
+        await server.serve()
+
+if __name__ == "__main__":
+    asyncio.run(main())
