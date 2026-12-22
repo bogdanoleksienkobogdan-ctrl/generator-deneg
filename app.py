@@ -472,7 +472,7 @@ if bot:
         payload = msg.successful_payment.invoice_payload
         parts = payload.split("_")
         try:
-                        st = int(parts[1])
+            st = int(parts[1])
             uid = int(parts[2])
         except Exception:
             return
