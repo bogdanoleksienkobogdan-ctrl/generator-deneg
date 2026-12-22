@@ -100,7 +100,7 @@ async def current_user(authorization: str = Header(None)):
     u = data["user"]
     async with db_conn() as db:
         await db.execute(
-            "INSERT OR IGNORE INTO users (telegram_id, username, first_name) VALUES (?,?,?,NULL)",
+            "INSERT OR IGNORE INTO users (telegram_id, username, first_name, referrer_id) VALUES (?,?,?,NULL)",
             (u["id"], u.get("username"), u.get("first_name")))
         await db.commit()
     return u
