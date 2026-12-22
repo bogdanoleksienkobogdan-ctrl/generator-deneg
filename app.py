@@ -472,4 +472,24 @@ if bot:
         payload = msg.successful_payment.invoice_payload
         parts = payload.split("_")
         try:
+                        st = int(parts[1])
+            uid = int(parts[2])
+        except Exception:
+            return
+        virt = STAR_PACKAGES.get(st, 0)
+        if virt > 0:
+            await add_balance(uid, virt, "stars", f"Покупка {st} ⭐")
+            await msg.answer(f"✅ Оплачено {st} ⭐\nНачислено <b>{virt:,} VIRTY</b>", parse_mode="HTML")
+
+async def main():
+    import uvicorn
+    config = uvicorn.Config(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    server = uvicorn.Server(config)
+    if bot:
+        await asyncio.gather(server.serve(), dp.start_polling(bot))
+    else:
+        await server.serve()
+
+if __name__ == "__main__":
+    asyncio.run(main())
     
